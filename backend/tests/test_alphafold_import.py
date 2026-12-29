@@ -15,13 +15,18 @@ Verifies:
 """
 
 import os
+import shutil
+from pathlib import Path
+from datetime import datetime
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 from backend.app.database import SessionLocal
 from backend.app.models.tf import TranscriptionFactor
 from backend.app.models.sequence import ProteinSequence
 from backend.app.models.structure import ProteinStructure
 from backend.app.models.interaction import ProteinInteraction
+import scripts.importers.import_alphafold as af_mod
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 AF_ROOT = os.path.join(PROJECT_ROOT, "AlphaFold -20261008T053401Z-1-001", "AlphaFold")
@@ -182,4 +187,247 @@ def test_preservation_of_database_baseline(db_session: Session):
     assert tf_count == 63, f"transcription_factors count changed: {tf_count} != 63"
     assert seq_count == 46, f"protein_sequences count changed: {seq_count} != 46"
     assert inter_count in (0, 489), f"protein_interactions unexpected count: {inter_count}"
+
+
+# ---------------------------------------------------------------------------
+# Helpers for importer safety tests (isolated temp DB + synthetic assets)
+# ---------------------------------------------------------------------------
+
+def _copy_seed_db(tmp_path):
+    seed = os.path.join(PROJECT_ROOT, "phytostress.db")
+    dbpath = tmp_path / "test.db"
+    shutil.copy2(seed, dbpath)
+    return str(dbpath)
+
+
+def _make_session(dbpath):
+    engine = create_engine(f"sqlite:///{dbpath}", connect_args={"check_same_thread": False})
+    Session = sessionmaker(bind=engine)
+    return engine, Session()
+
+
+def _make_af_root(tmp_path, folder_names):
+    af_root = tmp_path / "af"
+    af_root.mkdir(exist_ok=True)
+    src_root = os.path.join(PROJECT_ROOT, "AlphaFold -20261008T053401Z-1-001", "AlphaFold")
+    for name in folder_names:
+        shutil.copytree(os.path.join(src_root, name), af_root / name)
+    return str(af_root)
+
+
+# ---------------------------------------------------------------------------
+# Importer safety tests (isolated temp databases; never touches authoritative DB)
+# ---------------------------------------------------------------------------
+
+def test_importer_accepts_subset_of_folders(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    summary = af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.commit()
+    assert summary["suites_processed"] == 1
+    assert summary["total_pdbs_validated"] == 5
+    assert db.query(ProteinStructure).count() == 60
+    db.close()
+    engine.dispose()
+
+
+def test_importer_unknown_folder_raises(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    (Path(af_root) / "UnknownFolder_xyz").mkdir()
+    before = db.query(ProteinStructure).count()
+    with pytest.raises(ValueError):
+        af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.rollback()
+    assert db.query(ProteinStructure).count() == before
+    db.close()
+    engine.dispose()
+
+
+def test_importer_historical_cdf3_preserved(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.commit()
+    hist = db.query(ProteinStructure).filter_by(model_identifier="CDF3_8413b").all()
+    assert len(hist) == 5
+    for h in hist:
+        assert h.validation_status == "Pending Recomputation"
+        assert "HISTORICAL" in (h.notes or "").upper()
+    db.close()
+    engine.dispose()
+
+
+def test_importer_unrelated_records_preserved(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.commit()
+    assert db.query(ProteinStructure).filter_by(tf_id=60).count() == 5
+    assert db.query(ProteinStructure).filter_by(tf_id=5).count() == 5
+    db.close()
+    engine.dispose()
+
+
+def test_importer_repeated_import_no_duplicates(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.commit()
+    af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.commit()
+    assert db.query(ProteinStructure).count() == 60
+    assert db.query(ProteinStructure).filter_by(model_identifier="AHL10_f311a").count() == 5
+    db.close()
+    engine.dispose()
+
+
+def test_importer_new_model_inserted(tmp_path, monkeypatch):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = tmp_path / "af"
+    af_root.mkdir()
+    src = os.path.join(PROJECT_ROOT, "AlphaFold -20261008T053401Z-1-001", "AlphaFold", "AHL10_f311a")
+    new_name = "TestTF_newmodel"
+    shutil.copytree(src, af_root / new_name)
+    new_specs = dict(af_mod.AF_SUITE_SPECS)
+    new_specs[new_name] = {
+        "tf_id": 60,
+        "tf_name": "AHL10",
+        "accession": "O22812",
+        "seq_file": "AHL10.txt",
+        "template_homolog": None,
+        "notes": "test suite",
+        "historical": False,
+    }
+    monkeypatch.setattr(af_mod, "AF_SUITE_SPECS", new_specs)
+    before = db.query(ProteinStructure).count()
+    summary = af_mod.ingest_alphafold_structures(db=db, af_root=str(af_root), dry_run=False)
+    db.commit()
+    assert summary["total_structures_created"] == 5
+    assert db.query(ProteinStructure).count() == before + 5
+    assert db.query(ProteinStructure).filter_by(model_identifier=new_name).count() == 5
+    db.close()
+    engine.dispose()
+
+
+def test_importer_ambiguous_identity_fails(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    dup = ProteinStructure(
+        tf_id=60, model_identifier="AHL10_f311a", structure_type="AlphaFold2", rank_num=1,
+        pdb_file_path="dummy.pdb", validation_status="Computed", created_at=datetime.utcnow(),
+    )
+    db.add(dup)
+    db.commit()
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    before = db.query(ProteinStructure).count()
+    with pytest.raises(ValueError):
+        af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.rollback()
+    assert db.query(ProteinStructure).count() == before
+    db.close()
+    engine.dispose()
+
+
+def test_importer_failed_import_no_partial_mods(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    pdb_dir = os.path.join(af_root, "AHL10_f311a")
+    pdbs = [f for f in os.listdir(pdb_dir) if f.endswith(".pdb")]
+    assert pdbs
+    with open(os.path.join(pdb_dir, pdbs[0]), "w") as fh:
+        fh.write("not a pdb")
+    before = db.query(ProteinStructure).count()
+    with pytest.raises(ValueError):
+        af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.rollback()
+    assert db.query(ProteinStructure).count() == before
+    db.close()
+    engine.dispose()
+
+
+def test_importer_missing_pdb_handled(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    pdb_dir = os.path.join(af_root, "AHL10_f311a")
+    pdbs = [f for f in os.listdir(pdb_dir) if f.endswith(".pdb")]
+    assert pdbs
+    os.remove(os.path.join(pdb_dir, pdbs[0]))
+    before = db.query(ProteinStructure).count()
+    with pytest.raises(ValueError):
+        af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=False)
+    db.rollback()
+    assert db.query(ProteinStructure).count() == before
+    db.close()
+    engine.dispose()
+
+
+def test_importer_dry_run_no_commit(tmp_path):
+    dbpath = _copy_seed_db(tmp_path)
+    engine, db = _make_session(dbpath)
+    af_root = _make_af_root(tmp_path, ["AHL10_f311a"])
+    before = db.query(ProteinStructure).count()
+    summary = af_mod.ingest_alphafold_structures(db=db, af_root=af_root, dry_run=True)
+    assert summary["dry_run"] is True
+    # dry run rolls back; count in this session's view unchanged
+    assert db.query(ProteinStructure).count() == before
+    db.close()
+    engine.dispose()
+
+
+def _load_importer_module(relative_path: str, module_name: str):
+    """Load a scripts/importers implementation module by path for spec assertions."""
+    import importlib.util
+
+    spec_path = os.path.join(PROJECT_ROOT, relative_path)
+    spec = importlib.util.spec_from_file_location(module_name, spec_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cdf3_alphafold_specs_historical_vs_current():
+    """Regression: CDF3_8413b stays Q9LZP7/historical; CDF3_Q8LFV3 is Q8LFV3/current."""
+    mod = _load_importer_module("scripts/importers/import_alphafold.py", "import_alphafold_impl")
+    specs = mod.AF_SUITE_SPECS
+
+    hist = specs["CDF3_8413b"]
+    assert hist["accession"] == "Q9LZP7", "CDF3_8413b must NOT be relabeled to Q8LFV3"
+    assert "Q8LFV3" not in hist["accession"]
+    assert hist["historical"] is True
+    assert "HISTORICAL" in hist["notes"].upper()
+    assert "9C.3C" in hist["notes"]
+
+    cur = specs["CDF3_Q8LFV3"]
+    assert cur["accession"] == "Q8LFV3"
+    assert cur["accession"] != "Q9LZP7"
+    assert cur["historical"] is False
+    assert cur["tf_id"] == 5
+    assert cur["seq_file"] == "CDF3.txt"
+
+
+def test_cdf3_alphafold_other_specs_unchanged():
+    """Regression: non-CDF3 AlphaFold suite specs must be unchanged."""
+    mod = _load_importer_module("scripts/importers/import_alphafold.py", "import_alphafold_impl")
+    specs = mod.AF_SUITE_SPECS
+
+    assert specs["MtNLP1_95155"]["accession"] == "A0A977NVL6"
+    assert specs["MtNLP1_95155"]["tf_id"] == 31
+    assert specs["BnCDF1"]["accession"] == "A0A816KYE7"
+    assert specs["BnCDF1"]["template_homolog"] == "AtDOF5.8"
+    assert specs["BBX21_15acd"]["accession"] == "Q9LQZ7"
+    assert specs["AtDOF58_7e6b1"]["accession"] == "Q9FGD6"
+    assert specs["AHL10_f311a"]["accession"] == "O22812"
+
+    assert "CDF3_8413b" in specs
+    assert "CDF3_Q8LFV3" in specs
+    assert specs["CDF3_8413b"] is not specs["CDF3_Q8LFV3"]
 

@@ -209,3 +209,58 @@ def test_foreign_key_integrity(db_session: Session):
     for s in seqs:
         assert s.tf_id in all_tf_ids, f"Orphan sequence with tf_id={s.tf_id}"
         assert s.tf is not None, f"Relationship navigation failed for sequence {s.id}"
+
+
+def _load_importer_module(relative_path: str, module_name: str):
+    """Load a scripts/importers implementation module by path for spec assertions."""
+    import importlib.util
+
+    spec_path = os.path.join(PROJECT_ROOT, relative_path)
+    spec = importlib.util.spec_from_file_location(module_name, spec_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cdf3_fasta_source_is_q8lfv3_448():
+    """Regression: corrected CDF3.txt must be Q8LFV3/448 aa, not obsolete Q9LZP7/437."""
+    cdf3_path = os.path.join(FASTA_DIR, "CDF3.txt")
+    assert os.path.isfile(cdf3_path), f"CDF3.txt missing: {cdf3_path}"
+
+    with open(cdf3_path, "r", encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+
+    assert lines, "CDF3.txt is empty"
+    header = lines[0]
+    assert header.startswith(">"), f"CDF3.txt first line is not a header: {header!r}"
+    assert "Q8LFV3" in header, f"CDF3.txt header missing Q8LFV3: {header!r}"
+    assert "Q9LZP7" not in header, f"CDF3.txt header still contains obsolete Q9LZP7: {header!r}"
+
+    sequence = "".join(line.strip() for line in lines[1:] if not line.startswith(">"))
+    assert len(sequence) == 448, f"Expected CDF3 448 aa, got {len(sequence)}"
+    assert set(sequence) <= CANONICAL_AA, "CDF3.txt sequence contains non-canonical amino acids"
+
+
+def test_cdf3_fasta_import_spec_accession():
+    """Regression: CDF3.txt importer spec must map to Q8LFV3, not Q9LZP7."""
+    mod = _load_importer_module("scripts/importers/import_fasta.py", "import_fasta_impl")
+    cdf3 = mod.get_asset_mapping_specification()["CDF3.txt"]
+
+    assert cdf3["accession"] == "Q8LFV3"
+    assert cdf3["accession"] != "Q9LZP7"
+    assert cdf3["target_tf_ids"] == [5]
+    assert cdf3["status"] == "Verified"
+
+
+def test_cdf3_db_sequence_is_q8lfv3_448(db_session: Session):
+    """Regression: remediated DB CDF3 sequence must be Q8LFV3/448 aa with MW 49730.33."""
+    seq = db_session.query(ProteinSequence).filter_by(source_filename="CDF3.txt").first()
+    assert seq is not None, "No ProteinSequence row for CDF3.txt"
+    assert seq.tf_id == 5
+    assert seq.accession == "Q8LFV3"
+    assert seq.sequence_length == 448
+    assert seq.sequence is not None and len(seq.sequence) == 448
+    assert seq.molecular_weight is not None
+    assert abs(seq.molecular_weight - 49730.33) < 0.01, (
+        f"CDF3 MW mismatch: {seq.molecular_weight} != 49730.33"
+    )

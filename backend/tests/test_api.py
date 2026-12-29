@@ -232,16 +232,27 @@ def test_sequence_endpoints(client: TestClient):
 
 def test_structure_endpoints(client: TestClient):
     """Verify GET /api/structures/{id} and GET /api/transcription-factors/{id}/structures."""
+    private_path_fields = {
+        "pdb_file_path",
+        "pae_image_path",
+        "plddt_image_path",
+        "coverage_image_path",
+    }
+
     res_list = client.get("/api/structures?page=1&page_size=100")
     assert res_list.status_code == 200
     assert res_list.json()["total"] == 60
+    assert all(
+        private_path_fields.isdisjoint(item)
+        for item in res_list.json()["items"]
+    )
 
     # Get single structure
     res_single = client.get("/api/structures/1")
     assert res_single.status_code == 200
     data_single = res_single.json()
     assert data_single["id"] == 1
-    assert "pdb_file_path" in data_single
+    assert private_path_fields.isdisjoint(data_single)
     assert data_single["rank_num"] >= 1
 
     # TF with structures (TF #60 AHL10: 5 ranks)
@@ -249,15 +260,45 @@ def test_structure_endpoints(client: TestClient):
     assert res_tf_structs.status_code == 200
     data_structs = res_tf_structs.json()
     assert len(data_structs) == 5
+    assert all(private_path_fields.isdisjoint(item) for item in data_structs)
     ranks = [s["rank_num"] for s in data_structs]
     assert ranks == [1, 2, 3, 4, 5]
 
 
+def test_biological_asset_paths_are_not_in_public_openapi_schemas(client: TestClient):
+    response = client.get("/openapi.json")
+    assert response.status_code == 200
+    schemas = response.json()["components"]["schemas"]
+    private_fields = {
+        "pdb_file_path",
+        "pae_image_path",
+        "plddt_image_path",
+        "coverage_image_path",
+        "source_file",
+        "cytoscape_image_path",
+        "string_image_path",
+    }
+
+    for schema_name in ("ProteinStructureOut", "ProteinInteractionOut"):
+        properties = schemas[schema_name]["properties"]
+        assert private_fields.isdisjoint(properties)
+
+
 def test_interaction_endpoints(client: TestClient):
     """Verify GET /api/interactions/{id} and GET /api/transcription-factors/{id}/interactions."""
+    private_path_fields = {
+        "source_file",
+        "cytoscape_image_path",
+        "string_image_path",
+    }
+
     res_list = client.get("/api/interactions?page=1&page_size=20")
     assert res_list.status_code == 200
     assert res_list.json()["total"] == 489
+    assert all(
+        private_path_fields.isdisjoint(item)
+        for item in res_list.json()["items"]
+    )
 
     # Filter by min_score
     res_filtered = client.get("/api/interactions?min_score=0.9")
@@ -270,6 +311,7 @@ def test_interaction_endpoints(client: TestClient):
     res_single = client.get("/api/interactions/1")
     assert res_single.status_code == 200
     data_single = res_single.json()
+    assert private_path_fields.isdisjoint(data_single)
     assert "partner_name" in data_single
     assert 0.0 <= data_single["combined_score"] <= 1.0
 
@@ -277,6 +319,7 @@ def test_interaction_endpoints(client: TestClient):
     res_tf_inter = client.get("/api/transcription-factors/1/interactions")
     assert res_tf_inter.status_code == 200
     assert len(res_tf_inter.json()) == 10
+    assert all(private_path_fields.isdisjoint(item) for item in res_tf_inter.json())
 
 
 def test_tf_full_dossier(client: TestClient):
@@ -296,6 +339,22 @@ def test_tf_full_dossier(client: TestClient):
     assert len(data["pathways"]) > 0
     assert len(data["sequences"]) > 0
     assert len(data["structures"]) == 5
+    private_path_fields = {
+        "pdb_file_path",
+        "pae_image_path",
+        "plddt_image_path",
+        "coverage_image_path",
+    }
+    assert all(private_path_fields.isdisjoint(item) for item in data["structures"])
+    interaction_path_fields = {
+        "source_file",
+        "cytoscape_image_path",
+        "string_image_path",
+    }
+    assert all(
+        interaction_path_fields.isdisjoint(item)
+        for item in data["interactions"]
+    )
     assert len(data["interactions"]) == 10
 
 
@@ -355,9 +414,11 @@ def test_cors_headers(client: TestClient):
     response = client.options(
         "/api/health",
         headers={
-            "Origin": "http://localhost:3000",
+            "Origin": "http://127.0.0.1:4173",
             "Access-Control-Request-Method": "GET"
         }
     )
     assert response.status_code == 200
-    assert response.headers.get("access-control-allow-origin") in ("http://localhost:3000", "*")
+    assert response.headers.get("access-control-allow-origin") == "http://127.0.0.1:4173"
+    assert response.headers.get("access-control-allow-methods") == "GET"
+    assert "access-control-allow-credentials" not in response.headers
