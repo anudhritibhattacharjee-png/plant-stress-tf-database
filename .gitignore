@@ -1,0 +1,38 @@
+# Local environment settings; keep the example template.
+.env
+.env.*
+!.env.example
+
+# Python-generated files and environments.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# Logs and SQLite transient sidecars (keep database files themselves).
+*.log
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+
+# IDE and operating-system temporary files.
+.idea/
+.vscode/
+*.swp
+*.swo
+*.swn
+*.suo
+*.user
+.DS_Store
+Thumbs.db
+
+# Root-level Vite optimizer cache.
+/.vite/
+
+# Empty legacy database placeholder.
+/scripts/phytostress.db
