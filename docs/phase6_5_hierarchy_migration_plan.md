@@ -1,0 +1,359 @@
+# Phase 6.5C — Backend Cleanup and Hierarchy Migration Plan
+
+**Status:** Planning only; no hierarchy moves or deletions are authorized by this document.  
+**Date:** 2026-10-30  
+**Project:** PhytoStress TF Atlas  
+**Reference repository:** [crispin-kenslin/milletgenesdb](https://github.com/crispin-kenslin/milletgenesdb)
+
+## 1. Scope and current state
+
+This is a plan for reorganizing the existing, working PhytoStress project—not rebuilding its API, database, migrations, data-import process, or frontend. The active database remains the repository-root `phytostress.db` with 63 transcription factors, 46 sequences, 60 structures, and 489 interactions. Its recorded SHA-256 is `6b58bc90eb80f97726fcc5b45032419d7f6b549f21fc40319c747db0f83961a4`.
+
+The current checkout is on `anudhritibhattacharjee-png-phase-6-5-backend-cleanup`. It already contains the uncommitted Phase 6.5B work from the prior task (database-path fix, test isolation, `.gitignore`, `.env` index removal, bytecode index removals, README and completion report). That existing work is not part of this planning task and must be preserved. In this task, only the Phase 6.5 documentation is to be updated or added; no application, test, database, migration, asset, or Git tracking changes are authorized.
+
+The last verified suite result remains 84 passed, 0 failed, 0 skipped, 0 errors. The last verified API entry point is `backend.api.main:app`. Phase 6.5B made `phytostress.db` resolve from the project root independently of the current working directory, with `DATABASE_URL` still available as an override.
+
+## 2. Verified reference architecture
+
+The public `main` branch of `crispin-kenslin/milletgenesdb` was inspected through its GitHub repository metadata and recursive Git tree. Nested backend and frontend paths were available; this plan is based on those observed paths rather than assumptions.
+
+Verified reference structure includes:
+
+```text
+backend/
+  app/
+    main.py
+    csv_data.py
+    routers/
+    services/
+  requirements.txt
+  run.py
+frontend/
+  index.html
+  package.json
+  package-lock.json
+  vite.config.js
+  src/
+    App.jsx
+    main.jsx
+    components/
+    pages/
+    static/
+  public/
+```
+
+The reference's `backend/app/routers` and `backend/app/services` use Python modules; the frontend contains React JSX and Vite configuration. The same recursive tree also contains a `jbroswe/` directory, which is not proposed as a PhytoStress pattern. PhytoStress should adopt only the useful repository-level separation (`backend/` and `frontend/`) and the clear backend grouping. Do not copy reference source, data, dependencies, or application behavior. PhytoStress's current UI is a single static HTML prototype, not a React/Vite application, so adding a JS framework is outside this plan.
+
+## 3. Proposed PhytoStress layout
+
+This is the proposed destination after separate approval and dependency-by-dependency migration. The existing root database and raw biological assets stay in place during the first migration; moving large source folders is a separate, higher-risk decision.
+
+```text
+.
+  .gitignore
+  README.md
+  phytostress.db                    # canonical, root-relative application database
+  backend/
+    app/
+      main.py                       # canonical FastAPI app
+      core/
+        config.py
+      db/
+        session.py
+      routers/
+        __init__.py
+        dependencies.py
+        families.py
+        health.py
+        interactions.py
+        papers.py
+        pathways.py
+        plants.py
+        search.py
+        sequences.py
+        stress_conditions.py
+        structures.py
+        targets.py
+        transcription_factors.py
+      models/
+      schemas/
+    tests/
+    requirements.txt
+  scripts/
+    importers/
+      import_alphafold.py
+      import_data.py
+      import_fasta.py
+      import_string.py
+      import_test_data.py
+    validators/
+      validate_alphafold.py
+      validate_data.py
+      validate_fasta.py
+      validate_string.py
+  migrations/                        # stays at repository root
+    env.py
+    script.py.mako
+    versions/
+  frontend/
+    index.html                       # relocated static prototype, no framework assumed
+  data/
+    raw/
+    test/
+  AlphaFold -20261008T053401Z-1-001/ # retain in place for initial migration
+  Cytoscape protein interactions-20261008T053406Z-1-001/
+  FASTA sequence of TFs-20261008T053415Z-1-001/
+  STRING database information-20261008T053421Z-1-001/
+  docs/
+```
+
+Model files remain together under `backend/app/models/`; the existing schema modules consolidate into `backend/app/schemas/`. Existing package paths would be retained temporarily as compatibility re-exports where needed. Keep Alembic configuration and revision history at their current root-level paths; changing the database schema is not part of a hierarchy migration.
+
+## 4. Complete backend and script mapping
+
+The table accounts for each current backend source/configuration file and each Python script. For generated bytecode, paths are grouped by their exact current `__pycache__` directory and the complete basenames are enumerated. Destination names describe the proposed migration only; no move has occurred.
+
+| Current file path | Proposed destination | Action | Dependencies | Risk |
+|---|---|---|---|---|
+| `backend/api/__init__.py` | `backend/api/__init__.py` minimal package initializer | Remove eager app import; keep empty/minimal. Preserve any required legacy app access through `backend.api.main:app`, not package initialization | Current initializer eagerly imports `backend.api.main`; app imports route package, creating circular-import risk | High |
+| `backend/api/dependencies.py` | `backend/app/routers/dependencies.py`; old path becomes re-export | Move implementation; keep compatibility import | All route modules import `get_pagination`; API routes use `get_db` | High |
+| `backend/api/main.py` | `backend/app/main.py`; old path becomes re-export | Move FastAPI app implementation; preserve old import as shim | `backend.app.config`, route registry, current Uvicorn command, `backend/app/main.py` alias | High |
+| `backend/api/routes/__init__.py` | `backend/app/routers/__init__.py`; old path becomes re-export | Move router registry; keep old path as shim | Main app imports all 12 routers from this registry | High |
+| `backend/api/routes/families.py` | `backend/app/routers/families.py` | Move implementation; old path re-exports | `get_db`, Pydantic family schemas, pagination dependency | Medium |
+| `backend/api/routes/health.py` | `backend/app/routers/health.py` | Move implementation; old path re-exports | `get_db`, health response uses SQLAlchemy session | Medium |
+| `backend/api/routes/interactions.py` | `backend/app/routers/interactions.py` | Move implementation; old path re-exports | Interaction model/schema, pagination, DB dependency | Medium |
+| `backend/api/routes/papers.py` | `backend/app/routers/papers.py` | Move implementation; old path re-exports | Research paper model/schema, pagination, DB dependency | Medium |
+| `backend/api/routes/pathways.py` | `backend/app/routers/pathways.py` | Move implementation; old path re-exports | Pathway model/schema, pagination, DB dependency | Medium |
+| `backend/api/routes/plants.py` | `backend/app/routers/plants.py` | Move implementation; old path re-exports | Plant model/schema, pagination, DB dependency | Medium |
+| `backend/api/routes/search.py` | `backend/app/routers/search.py` | Move implementation; old path re-exports | Search and entity schemas; multiple ORM models and DB dependency | High |
+| `backend/api/routes/sequences.py` | `backend/app/routers/sequences.py` | Move implementation; old path re-exports | Sequence model/schema, pagination, DB dependency | Medium |
+| `backend/api/routes/stress_conditions.py` | `backend/app/routers/stress_conditions.py` | Move implementation; old path re-exports | Stress model/schema, pagination, DB dependency | Medium |
+| `backend/api/routes/structures.py` | `backend/app/routers/structures.py` | Move implementation; old path re-exports | Structure model/schema, pagination, DB dependency | Medium |
+| `backend/api/routes/targets.py` | `backend/app/routers/targets.py` | Move implementation; old path re-exports | Target schema/model, pagination, DB dependency | Medium |
+| `backend/api/routes/transcription_factors.py` | `backend/app/routers/transcription_factors.py` | Move implementation; old path re-exports | TF and related schemas, sequence/structure/interaction routes, pagination, DB | High |
+| `backend/app/__init__.py` | `backend/app/__init__.py` | Retain | Python package imports | Low |
+| `backend/app/config.py` | `backend/app/core/config.py`; old path becomes re-export | Move implementation; maintain setting compatibility | `database.py`, FastAPI app, Alembic `env.py`, `.env`, `DATABASE_URL` | High |
+| `backend/app/database.py` | `backend/app/db/session.py`; old path becomes re-export | Move implementation; preserve exported `Base`, `engine`, `SessionLocal`, `get_db`, `utc_now` | Every ORM model, API dependency, importer, validator, tests, Alembic | High |
+| `backend/app/main.py` | `backend/app/main.py` canonical FastAPI app | Replace current alias with the implementation moved from `backend/api/main.py` | Current alias currently imports `backend.api.main`; must avoid circular imports | High |
+| `backend/app/models/__init__.py` | `backend/app/models/__init__.py` | Retain; update database import to `backend.app.db.session` | Registers model metadata; migration autogenerate depends on this import | High |
+| `backend/app/models/audit.py` | `backend/app/models/audit.py` | Retain; update DB import | `Base` from database session module; import-audit table | Low |
+| `backend/app/models/family.py` | `backend/app/models/family.py` | Retain; update DB import | `Base` and `utc_now` from database session module | Low |
+| `backend/app/models/identifier.py` | `backend/app/models/identifier.py` | Retain; update DB import | `Base` and `utc_now`; TF identifier associations | Low |
+| `backend/app/models/interaction.py` | `backend/app/models/interaction.py` | Retain; update DB import | `Base`; interaction and media-path records | Low |
+| `backend/app/models/paper.py` | `backend/app/models/paper.py` | Retain; update DB import | `Base` and `utc_now`; paper association | Low |
+| `backend/app/models/plant.py` | `backend/app/models/plant.py` | Retain; update DB import | `Base` and `utc_now`; TF relationship | Low |
+| `backend/app/models/sequence.py` | `backend/app/models/sequence.py` | Retain; update DB import | `Base` and `utc_now`; sequence relationships | Low |
+| `backend/app/models/stress.py` | `backend/app/models/stress.py` | Retain; update DB import | `Base` and `utc_now`; stress associations | Low |
+| `backend/app/models/structure.py` | `backend/app/models/structure.py` | Retain; update DB import | `Base`; AlphaFold path metadata | Low |
+| `backend/app/models/target.py` | `backend/app/models/target.py` | Retain; update DB import | `Base` and `utc_now`; target/pathway associations | Low |
+| `backend/app/models/tf.py` | `backend/app/models/tf.py` | Retain; update DB import | `Base`; relationships to biological models | Low |
+| `backend/app/schemas/__init__.py` | `backend/app/schemas/__init__.py` | Replace wildcard compatibility shim with real schema package exports | Current actual modules in `backend/schemas/`; route imports | Medium |
+| `backend/requirements.txt` | `backend/requirements.txt` | Retain | FastAPI, SQLAlchemy, Alembic, Pydantic settings, pytest tooling | Low |
+| `backend/schemas/__init__.py` | `backend/schemas/__init__.py` compatibility re-export | Retain as transitional shim, then remove only after import audit | Existing API and external import paths | Medium |
+| `backend/schemas/families.py` | `backend/app/schemas/families.py`; old path becomes re-export | Move implementation; keep compatibility module | Plant summary schema, routes | Medium |
+| `backend/schemas/interactions.py` | `backend/app/schemas/interactions.py`; old path becomes re-export | Move implementation; keep compatibility module | Interaction routes and ORM response shape | Low |
+| `backend/schemas/pagination.py` | `backend/app/schemas/pagination.py`; old path becomes re-export | Move implementation; keep compatibility module | All paginated route schemas | Medium |
+| `backend/schemas/papers.py` | `backend/app/schemas/papers.py`; old path becomes re-export | Move implementation; keep compatibility module | Plant summary schema, paper routes | Low |
+| `backend/schemas/pathways.py` | `backend/app/schemas/pathways.py`; old path becomes re-export | Move implementation; keep compatibility module | Plant summary schema, pathway routes | Low |
+| `backend/schemas/plants.py` | `backend/app/schemas/plants.py`; old path becomes re-export | Move implementation; keep compatibility module | Shared `TFSummaryForRelated` schema and plant routes | Medium |
+| `backend/schemas/search.py` | `backend/app/schemas/search.py`; old path becomes re-export | Move implementation; keep compatibility module | Multiple entity schemas and search route | Medium |
+| `backend/schemas/sequences.py` | `backend/app/schemas/sequences.py`; old path becomes re-export | Move implementation; keep compatibility module | Sequence routes | Low |
+| `backend/schemas/stress_conditions.py` | `backend/app/schemas/stress_conditions.py`; old path becomes re-export | Move implementation; keep compatibility module | Plant summary schema and stress routes | Low |
+| `backend/schemas/structures.py` | `backend/app/schemas/structures.py`; old path becomes re-export | Move implementation; keep compatibility module | Structure routes | Low |
+| `backend/schemas/targets.py` | `backend/app/schemas/targets.py`; old path becomes re-export | Move implementation; keep compatibility module | Plant summary schema and target routes | Low |
+| `backend/schemas/transcription_factors.py` | `backend/app/schemas/transcription_factors.py`; old path becomes re-export | Move implementation; keep compatibility module | All TF dossier relationships and route response contracts | High |
+| `backend/tests/__init__.py` | `backend/tests/__init__.py` | Retain | Python package/test discovery | Low |
+| `backend/tests/conftest.py` | `backend/tests/conftest.py` | Retain; update any imports after migration | In-memory fixtures and temporary-copy app DB isolation from Phase 6.5B | High |
+| `backend/tests/test_alphafold_import.py` | `backend/tests/test_alphafold_import.py` | Retain; update package imports only | Active-model queries; AlphaFold records and media paths | High |
+| `backend/tests/test_api.py` | `backend/tests/test_api.py` | Retain; change import from old entry point to `backend.app.main` | FastAPI TestClient and all API contracts | High |
+| `backend/tests/test_database_schema.py` | `backend/tests/test_database_schema.py` | Retain; update imports only | SQLAlchemy metadata/model registration | High |
+| `backend/tests/test_fasta_import.py` | `backend/tests/test_fasta_import.py` | Retain; update imports only | Sequence records, FASTA data paths, temporary app DB | High |
+| `backend/tests/test_full_dataset_import.py` | `backend/tests/test_full_dataset_import.py` | Retain; update imports only | Full dataset import test functions and test DB fixture | High |
+| `backend/tests/test_string_import.py` | `backend/tests/test_string_import.py` | Retain; update imports only | Interaction records, Cytoscape and STRING paths, temporary app DB | High |
+| `backend/tests/test_test_import.py` | `backend/tests/test_test_import.py` | Retain; update imports only | `data/test/test_records.json`; in-memory test fixture | Medium |
+| `backend/api/__pycache__/*.pyc` (16 current files; `__init__`, `dependencies`, `main`, and 13 route modules) | No destination | Generated artifact; remove from Git tracking and allow local regeneration | Python import cache only | Low |
+| `backend/app/__pycache__/*.pyc` (3 current files; `__init__`, `config`, `database`) | No destination | Generated artifact; remove from Git tracking and allow local regeneration | Python import cache only | Low |
+| `backend/app/models/__pycache__/*.pyc` (12 current files; `__init__`, `audit`, `family`, `identifier`, `interaction`, `paper`, `plant`, `sequence`, `stress`, `structure`, `target`, `tf`) | No destination | Generated artifact; remove from Git tracking and allow local regeneration | Python import cache only | Low |
+| `backend/schemas/__pycache__/*.pyc` (13 current files; `__init__`, `families`, `interactions`, `pagination`, `papers`, `pathways`, `plants`, `search`, `sequences`, `stress_conditions`, `structures`, `targets`, `transcription_factors`) | No destination | Generated artifact; remove from Git tracking and allow local regeneration | Python import cache only | Low |
+| `backend/tests/__pycache__/*.pyc` (9 current files; `__init__`, `conftest`, and seven test modules) | No destination | Generated artifact; remove from Git tracking and allow local regeneration | pytest/Python cache only | Low |
+| `backend/.env` | Local-only `backend/.env` | Keep the local file; keep ignored and untracked; never copy values into documentation | Current local settings only; database path must not depend on it | High |
+| `backend/.env.example` | `backend/.env.example` | Retain placeholder-only template | Documents optional developer settings | Low |
+
+### Python script mapping
+
+All nine current root-level Python scripts were inspected. None is classified as unnecessary: importers and validators have concrete database, dataset, or asset dependencies. Proposed script folders change only after path resolution and invocation are made independent of the script's new directory.
+
+| Current file path | Proposed destination | Action | Dependencies | Risk |
+|---|---|---|---|---|
+| `scripts/import_alphafold.py` | `scripts/importers/import_alphafold.py` | Move after adding project-root resolution and updating documented invocation | `backend.app.database`, TF/sequence/structure models; AlphaFold source folder and recorded PDB/image paths | High |
+| `scripts/import_data.py` | `scripts/importers/import_data.py` | Move after root/data paths and CLI are verified | SQLAlchemy models/database; `data/raw/prototype_63_records.json` | High |
+| `scripts/import_fasta.py` | `scripts/importers/import_fasta.py` | Move after making FASTA input path root-relative | Database, TF/sequence/identifier models; FASTA source folder | High |
+| `scripts/import_string.py` | `scripts/importers/import_string.py` | Move after replacing current-CWD-relative source constants with project-root paths | Database, TF/interaction models; STRING and Cytoscape folders; stored asset paths | High |
+| `scripts/import_test_data.py` | `scripts/importers/import_test_data.py` | Move after updating import and test-data path resolution | Database/models; `data/test/test_records.json`; test-only import behavior | Medium |
+| `scripts/validate_alphafold.py` | `scripts/validators/validate_alphafold.py` | Move after root-relative source and DB paths are verified | Active DB models; AlphaFold source, PDB files, stored image paths | High |
+| `scripts/validate_data.py` | `scripts/validators/validate_data.py` | Move after root-relative curated JSON and DB paths are verified | Database/models; `data/raw/prototype_63_records.json` | Medium |
+| `scripts/validate_fasta.py` | `scripts/validators/validate_fasta.py` | Move after root-relative FASTA source path is verified | Active DB models; FASTA source folder | Medium |
+| `scripts/validate_string.py` | `scripts/validators/validate_string.py` | Move after root-relative DB and source/asset paths are verified | Root `phytostress.db`; STRING and Cytoscape asset directories | Medium |
+
+## 5. Other exact path mappings and candidates
+
+| Current file path | Proposed destination | Action | Dependencies | Risk |
+|---|---|---|---|---|
+| `PhytoStress_TF_Atlas.html` | `frontend/index.html` | Proposed move; retain content and inline HTML/CSS/JavaScript/data unchanged initially | Static prototype currently uses inline code and data; no external asset or `/api/` references found | Medium |
+| `reference/PhytoStress_TF_Atlas.html` | None | Exact duplicate candidate; preserve until explicit deletion approval, then remove duplicate only | SHA-256 is identical to root HTML: `63b8013d87aa5947c89ac6e4fccfc19a9a85a200fcef2c4cbb5ee8fda2c1cd95` | Low |
+| `scripts/phytostress.db` | None | Exact deletion candidate only after explicit approval; do not delete as part of hierarchy migration | Zero-byte file; no source-text reference found in current repository | Low |
+| `backend/app/schemas/__init__.py` | `backend/app/schemas/__init__.py` | Candidate compatibility shim to replace with real package exports as schemas move; not a standalone deletion before migration | Wildcard re-export from `backend.schemas`; used by any external importers not discoverable from repo | Medium |
+| `backend/app/main.py` | `backend/app/main.py` | Current alias becomes canonical app when the main implementation is moved; do not delete before command and import compatibility checks | Re-exports `backend.api.main:app`; existing startup/deployment command | High |
+| `backend/.env` | Local `backend/.env`, ignored/untracked | Preserve existing local contents; do not display or copy its contents | Optional runtime config. Phase 6.5B already removed it from the index in this worktree; verify state at implementation time | High |
+| `backend/.env.example` | `backend/.env.example` | Retain placeholder-only template; review after each migration | Developer setup and configuration documentation | Low |
+| `phytostress.db` | `phytostress.db` | Retain as canonical active database; never move or overwrite in this plan | Absolute project-root SQLite path, API and import scripts | Critical |
+| `phytostress_backup_pre_phase6_api.db` | Same path | Retain; no deletion/untracking authorized | Byte-identical rollback copy of active DB | High |
+| `phytostress_backup_phase5a_63records.db` | Same path | Retain | Pre-sequence historical checkpoint | Medium |
+| `phytostress_backup_pre_fasta_import.db` | Same path | Retain | Exact byte duplicate of Phase 5A checkpoint; provenance and retention still matter | Medium |
+| `phytostress_backup_pre_alphafold_import.db` | Same path | Retain | Sequence-enriched historical checkpoint | Medium |
+| `phytostress_backup_pre_string_import.db` | Same path | Retain | Structure-enriched historical checkpoint | Medium |
+| `phytostress_backup_phase4_5records.db` | Same path | Retain | Early five-record checkpoint | Medium |
+| `phytostress_backup_pre_full_import.db` | Same path | Retain | Early five-record checkpoint; differs in audit rows | Medium |
+| `phytostress_backup_pre_test_import.db` | Same path | Retain | Schema-only checkpoint | Medium |
+| `migrations/env.py` | Same path | Retain; update only the settings import if config moves | Root migration config and metadata import; Alembic env overrides URL with app settings | High |
+| `migrations/README` | Same path | Retain | Alembic usage and migration guidance | Low |
+| `migrations/script.py.mako` | Same path | Retain | Alembic revision generation template | Low |
+| `migrations/versions/666cbd6082b0_initial_schema.py` | Same path | Retain permanently; no migration is proposed | Existing database schema and revision history | Critical |
+| `alembic.ini` | Same path | Retain; keep `script_location` rooted at `%(here)s/migrations`; clarify URL only after config move | `migrations/env.py`; root-relative Alembic invocation | High |
+| `backend/requirements.txt` | Same path | Retain; do not add frontend dependencies here | Existing Python runtime/test environment | Low |
+| `Transcription factors regulating plant stress (1).xlsm` | Same path | Retain as original workbook; do not consolidate based on duplicate content alone | Original workbook/provenance; import source relationship must be verified before any future move | Medium |
+| `data/raw/Transcription factors regulating plant stress (1).xlsm` | Same path | Retain as curated raw-data copy; do not consolidate based on duplicate content alone | `data/raw/` import provenance and documentation | Medium |
+| `data/raw/` and `data/test/` files | Same paths in first migration | Retain; do not relocate in initial hierarchy phase | Import/validation paths and controlled test fixtures | High |
+| `AlphaFold -20261008T053401Z-1-001/` | Same path in first migration | Retain; do not archive/delete without source mapping | Importer, validator, stored media/PDB paths | High |
+| `FASTA sequence of TFs-20261008T053415Z-1-001/` | Same path in first migration | Retain | Importer and validator constants | High |
+| `STRING database information-20261008T053421Z-1-001/` | Same path in first migration | Retain | STRING importer/validator; asset references | High |
+| `Cytoscape protein interactions-20261008T053406Z-1-001/` | Same path in first migration | Retain | STRING importer/validator; DB image references | High |
+| `PhytoStress_TF_Atlas.html` | `frontend/index.html` | Move only after API/UI and relative asset-path smoke checks; preserve bytes/content initially | Only frontend entrypoint in the current tree; inline CSS/JS/data, no external paths or API calls found | Medium |
+| `reference/PhytoStress_TF_Atlas.html` | Same path until separately approved | Retain during migration; deletion candidate due to exact hash duplicate | No independent implementation; unknown external links may depend on the path | Low |
+| `docs/` reports | Same paths | Retain; hierarchy plans live here | Audit history, source provenance, API and test documentation | Low |
+
+The database backups currently tracked are the eight named historical snapshots above; all must remain present throughout this project phase. Any later archive should be a verified copy outside the working database path, not a move that makes an existing recovery point disappear. Record hashes before and after any later archival operation.
+
+## 6. Exact generated and duplicate candidates
+
+### Generated artifacts (safe to exclude from Git; local deletion is separate)
+
+- `.pytest_cache/` at the repository root and any nested pytest cache.
+- All `__pycache__/` directories and `*.pyc` / `*.pyo` files. Phase 6.5B had 58 tracked bytecode files removed from the Git index; current pytest execution regenerated ignored cache files locally. The current backend tree has 53 physical `.pyc` files across `backend/api/__pycache__/`, `backend/api/routes/__pycache__/`, `backend/app/__pycache__/`, `backend/app/models/__pycache__/`, `backend/schemas/__pycache__/`, and `backend/tests/__pycache__/`.
+- `.venv/`, `venv/`, Python build outputs, logs, SQLite `-wal`/`-shm` sidecars, and IDE/OS temporary files.
+
+The existing Phase 6.5B root `.gitignore` already excludes these generated classes and deliberately does not ignore `*.db`. This plan does not clean local caches or change `.gitignore`.
+
+### Unnecessary/duplicate candidates (not deleted)
+
+| Exact path | Evidence | Proposed action after approval | Risk |
+|---|---|---|---|
+| `scripts/phytostress.db` | Zero bytes; fresh source text search found no reference | Candidate for deletion after checking external scripts and user workflows | Low |
+| `reference/PhytoStress_TF_Atlas.html` | Byte-identical to root HTML by SHA-256 and size | Candidate for deletion after preserving root HTML at `frontend/index.html` and confirming no external link depends on this path | Low |
+| `backend/app/schemas/__init__.py` | `from backend.schemas import *`; no implementation | Merge schema exports during migration; remove only after import-compatibility check | Medium |
+| `backend/app/main.py` | `from backend.api.main import app` | Turn into canonical entrypoint using API implementation; not simply deleted | High |
+| Historical databases | Multiple import checkpoints and duplicates | Keep all files; no deletion/untracking in this plan | Critical |
+
+The current frontend consists of exactly two tracked assets: `PhytoStress_TF_Atlas.html` and its byte-identical copy `reference/PhytoStress_TF_Atlas.html`. No standalone CSS, JavaScript, JSX, TypeScript, or frontend package manifest is currently present. This finding applies to the checked-out project tree; do not add or infer an untracked frontend application.
+
+The exact protected biological source roots for the initial migration are `AlphaFold -20261008T053401Z-1-001/`, `FASTA sequence of TFs-20261008T053415Z-1-001/`, `STRING database information-20261008T053421Z-1-001/`, `Cytoscape protein interactions-20261008T053406Z-1-001/`, `data/raw/`, and `data/test/`, recursively. Also retain both exact workbook paths listed in the mapping. No file within these roots is approved for deletion, consolidation, relocation, or broad ignore rules.
+
+Do not classify any of the nine import/validation scripts, any of the eight test modules, migrations, source files, biological inputs, frontend prototype, or report files as unnecessary. Their dependencies are recorded above or in the Phase 6.5A inventory.
+
+## 7. Required changes and compatibility plan
+
+### Python imports and startup
+
+If the proposed backend package layout is approved, migrate implementation modules first, then update imports in the API, ORM models, tests, scripts, and Alembic environment. Specifically:
+
+- `backend.api.main:app` becomes `backend.app.main:app` as the canonical command after the moved entrypoint is proven.
+- Update route references from `backend.api.routes.*` / `backend.api.dependencies` to `backend.app.routers.*` / `backend.app.routers.dependencies`.
+- Update database/config imports from `backend.app.database` / `backend.app.config` to `backend.app.db.session` / `backend.app.core.config`.
+- Update schema imports from `backend.schemas.*` to `backend.app.schemas.*`.
+- Keep old import paths as thin compatibility re-exports for at least one transition period, including the current `backend.api.main:app` command. Remove old aliases only after repository-wide search, test discovery, documented commands, and any deployment consumer check.
+- Do not use wildcard exports in newly created compatibility modules where explicit exports can keep the API clear.
+- Avoid importing the FastAPI app from `backend/api/__init__.py` or `backend/app/__init__.py`. Python executes a package's `__init__.py` before loading a submodule; the current `backend.api.__init__` imports `backend.api.main`, whose app imports the routes package. During relocation, that eager export can re-enter route registration and create a partially initialized module/circular import. Keep initializers minimal, and put compatibility exports in explicit submodules or lazy accessors only if required.
+- Do not have the canonical `backend.app.schemas` implementation import old `backend.schemas` modules while the old package re-exports back into `backend.app.schemas`. That two-way bridge can cycle. Move schema implementations and their internal imports together, then make the old modules one-way explicit re-exports from the new canonical modules.
+- Use only `backend/app/routers/dependencies.py` as the canonical API-specific pagination/HTTP dependency helper module; do not create a second `backend/app/dependencies.py` copy. SQLAlchemy `get_db` remains in `backend/app/db/session.py`, so database session creation does not depend on router registration.
+
+### Database and Alembic
+
+- Keep `phytostress.db` at the repository root and keep it available/tracked. The config must derive its default from a stable project-root path, not `Path.cwd()`. Test runs must continue to use an isolated temporary database.
+- Preserve `DATABASE_URL` override semantics for testing and deliberate local use. Do not let moving `config.py` silently change `.env` discovery or relative-path resolution.
+- Keep `alembic.ini`, `migrations/env.py`, `migrations/script.py.mako`, and the existing revision under `migrations/` at the root. Preserve the existing `script_location` and the dynamic URL override in `env.py`; update only the config import if its module moves.
+- Do not create a migration merely because Python files move. Confirm `alembic current` remains at the existing revision and schema/table counts do not change.
+
+### Tests, import scripts, and frontend paths
+
+- Keep tests discoverable via `python -m pytest backend/tests -q` from the repository root. Update imports, not test meaning. Preserve the Phase 6.5B temporary DB copy and its active-database guard.
+- Keep importer/validator source folders (`AlphaFold`, FASTA, STRING/FunCoup, Cytoscape) in place for the first pass. Their current paths are stored in constants, CLI defaults, or DB records; use an explicit project-root constant and verify each importer/validator from both repository root and another working directory before moving any source dataset.
+- `scripts/import_string.py` is specifically CWD-relative today; resolve its STRING/Cytoscape roots from the repository root before or in the same change as moving the script.
+- Move the root HTML prototype to `frontend/index.html` only after confirming its embedded data and styles/scripts are self-contained. It has no external assets, `fetch()`, or API path references in the inspected source; no frontend framework or API integration is implied by the move.
+- Preserve source workbook, FASTA, PDB, PNG, STRING/FunCoup, Cytoscape, curated JSON, and test JSON paths. If datasets are later relocated beneath `data/raw/`, update import flags/defaults, validators, and persisted file paths as a separate reviewable step.
+
+## 8. Proposed sequence for a later approved implementation
+
+The following six stages are proposed for a future, separately approved implementation. Each is small enough to validate and roll back independently. Before starting, make a clean checkpoint of the approved Phase 6.5B baseline in an isolated branch/worktree; do not reset, stash, overwrite, or silently absorb the pre-existing worktree changes listed in the final review section.
+
+| Stage | Exact files/paths affected | Work and acceptance checks | Rollback procedure |
+|---|---|---|---|
+| **1. Backend package organisation** | `backend/api/__init__.py`; `backend/api/dependencies.py`; `backend/api/main.py`; all 12 files under `backend/api/routes/`; `backend/app/__init__.py`; `backend/app/main.py`; `backend/app/schemas/__init__.py`; all 12 modules under `backend/schemas/`; add `backend/app/routers/`, `backend/app/schemas/`, `backend/app/core/`, and `backend/app/db/` package initializers as needed | Establish `backend/app/main.py` as canonical app; place routers and schemas under `backend/app`; keep old import paths as one-way compatibility shims; ensure package initializers do not eagerly import the app; preserve router prefixes and endpoint code/response schemas. Check both app import paths and compare route inventory/OpenAPI paths. | Reverse only Stage 1 moves and imports using the stage's recorded path manifest. Restore old implementation paths and leave explicit old entrypoints functional. Do not remove any compatibility shim as part of rollback. |
+| **2. Database and configuration compatibility** | `backend/app/config.py`; `backend/app/database.py`; proposed `backend/app/core/config.py`; proposed `backend/app/db/session.py`; model modules under `backend/app/models/`; `backend/app/routers/dependencies.py` for API pagination helpers; `backend/.env.example`; local `backend/.env` only as a preserved runtime file, never rewritten; `.gitignore` only if a verified gap requires a separate approved adjustment | Retain the root `phytostress.db`; preserve absolute project-root default and explicit `DATABASE_URL` override; preserve `.env` discovery; update model/database imports without changing metadata. Verify root/backend/other-CWD path resolution, isolated DB path, 17 table counts and hash. | Repoint compatibility imports to the prior `backend.app.config` and `backend.app.database` implementations, restore the previous module locations from the stage checkpoint, and re-run path/hash/count checks. Never restore by overwriting the root DB or local `.env`. |
+| **3. Scripts, tests, and migrations** | All nine `scripts/*.py` files and proposed `scripts/importers/`, `scripts/validators/`; all seven `backend/tests/test_*.py` files and `backend/tests/conftest.py`; `migrations/env.py`; `migrations/README`; `migrations/script.py.mako`; `migrations/versions/666cbd6082b0_initial_schema.py`; `alembic.ini`; root `data/raw/` and `data/test/` stay in place | Root-anchor all CLI/source paths before script moves; preserve supported script arguments; update imports and test collection paths; keep migration files/revision intact and update only settings import if needed. Run pytest isolated, import checks, read-only validator checks and `alembic current` against the known DB URL; do not create a revision. | Move scripts back to original paths and restore import/path changes from the stage checkpoint. Restore prior test/migration imports; re-run the original root pytest command against isolated DB. Never run downgrade/upgrade against the canonical DB as rollback. |
+| **4. Frontend folder organisation** | `PhytoStress_TF_Atlas.html`; `frontend/index.html` destination; `reference/PhytoStress_TF_Atlas.html` remains untouched | Move the root prototype byte-for-byte to `frontend/index.html`; no framework conversion or API work. Verify the served/opened page and relative paths. Keep the duplicate until a separate deletion approval. | Move `frontend/index.html` back to `PhytoStress_TF_Atlas.html` byte-for-byte. Do not delete the reference copy during rollback. |
+| **5. Git exclusions and generated-file cleanup** | Root `.gitignore`; the exact 58 previously tracked `.pyc` paths listed in Appendix A of `docs/phase6_5_backend_cleanup_plan.md` (53 under `backend/`, two under `migrations/`, and three under `scripts/`); any additional caches/build outputs discovered at execution; `backend/.env` index entry only if not already untracked; local `.env` itself must remain | Review existing Phase 6.5B rules first and do not duplicate/reapply completed rules. Exclude only generated/local files, retain `.env.example`, all databases, and biological assets. Distinguish index removal from local deletion; confirm database/source files are not ignored. | Revert only stage-specific ignore/index changes using the per-file manifest; preserve the local `.env` and all source/cache contents unless local removal is separately approved. Restore tracked artifacts from the stage checkpoint only where a rollback explicitly requires them. |
+| **6. Full testing and verification** | No source moves expected; read-only checks across all files above, `phytostress.db`, backups, assets, and docs | Run full pytest against an isolated copy; verify both old/new Uvicorn entrypoints; compare API path/method inventory and representative response shapes; test health/docs/OpenAPI from multiple CWDs; run read-only validators; verify `alembic current`; check all DB hashes/table counts, asset paths, Git ignore/tracking, and `git diff --check`. No frontend integration expansion. | If any check fails, roll back only the failing implementation stage using its path manifest and repeat the unaffected baseline checks. Preserve all database and source files; report unresolved failures rather than continuing to later stages. |
+
+#### Pre-implementation checklist
+
+- [ ] Obtain explicit approval of the concrete destination paths, especially the schema/config/database moves and duplicate HTML disposition.
+- [ ] Record the current full Git status and separate index changes from worktree changes; preserve every existing Phase 6.5B edit.
+- [ ] Record SHA-256 and read-only table counts for `phytostress.db` and every backup. Confirm none of the database paths is ignored.
+- [ ] Record the current import graph, all 12 routes and OpenAPI path/method pairs, seven test modules, all nine scripts, and all Alembic file hashes.
+- [ ] Confirm the local `backend/.env` remains locally available; never print its contents, replace it, or copy it to `.env.example`.
+- [ ] Keep source asset roots and both workbook copies in place; maintain old startup/import aliases until new-path tests pass.
+- [ ] Agree a stage-specific rollback manifest before each move; do not use broad reset/checkout operations.
+
+#### Completion checklist
+
+- [ ] Canonical startup works with `uvicorn backend.app.main:app --reload`; compatibility startup still works with `uvicorn backend.api.main:app --reload`.
+- [ ] Every pre-migration API path, HTTP method, response model/shape, error contract, and CORS behavior remains compatible.
+- [ ] Existing model metadata imports exactly once and all expected tables remain present; no circular imports or duplicate mapper registration.
+- [ ] New and compatibility schema imports resolve to the same Pydantic classes/behavior without import cycles.
+- [ ] `alembic current` reports the existing revision; no migration is generated solely for source moves.
+- [ ] Pytest discovers all seven modules and passes against a temporary isolated database; the canonical DB hash/counts are unchanged.
+- [ ] All nine scripts retain CLI semantics and resolve datasets independent of CWD; read-only validators pass against the intended database.
+- [ ] `frontend/index.html` renders the retained static prototype, and both database/biological asset path checks pass.
+- [ ] All historical database files, workbook copies, biological data, tests, importers, validators, migrations, docs, and reference HTML remain intact unless a separately approved exact deletion says otherwise.
+- [ ] Final status/diff is reviewed; no commit, push, merge, or PR occurs without separate direction.
+
+## 9. Stop condition
+
+This document is a proposal only. No files have been moved, deleted, renamed, or restructured for this plan. No source code, database, migrations, frontend, Git remote, or Git history was modified as part of the hierarchy-planning task. Implementation requires a separate explicit approval that identifies which proposed moves and deletions are allowed.
+
+## 10. Phase 6.5C final review notes
+
+- The tracked backend inventory contains 57 non-generated files; each is listed in the backend mapping. It includes all 12 FastAPI route modules, all 12 SQLAlchemy model/package files, all 13 Pydantic schema/package files, both compatibility shims, configuration, database session, requirements, environment template, and all eight test-directory files (`conftest.py`, seven test modules, and package initializer).
+- The seven test modules are individually mapped. The nine Python scripts are individually mapped. Alembic's `alembic.ini`, `migrations/env.py`, `migrations/script.py.mako`, initial revision, and `migrations/README` are individually accounted for.
+- The frontend inventory is exactly the two tracked HTML files; the plan now names both paths and their disposition. There is no separate frontend CSS/JavaScript tree in the current checkout.
+- The two workbook copies and all six biological/test-data roots are explicitly protected. The root database, eight historical backups, and zero-byte `scripts/phytostress.db` each have an explicit retention/deletion disposition; no historical backup is authorized for deletion.
+- Circular-import risks in the current eager `backend.api` app export and a bidirectional schema shim are called out with one-way migration guidance.
+
+The live final review found the current cleanup branch still has the pre-existing Phase 6.5B work in progress. At the time of this documentation review, the staged index contains 59 deletions (the Git-index removal of `backend/.env` and 58 `.pyc` files); the local `.env` remains present. Unstaged tracked edits include `backend/.env.example`, `backend/app/config.py`, and `backend/tests/conftest.py`. `.gitignore`, `README.md`, `docs/phase6_5_backend_cleanup_plan.md`, and `docs/phase6_5_cleanup_completion_report.md` are intent-to-add/uncommitted; this hierarchy plan is untracked. Do not reset, stash, discard, overwrite, or count these existing Phase 6.5B changes as part of a future hierarchy stage.
+
+## 11. Phase 6.5C as-built update
+
+The user approved and the hierarchy implementation is complete. This section supersedes proposal-only statements above where the final layout differs:
+
+| Area | As-built result |
+|---|---|
+| FastAPI app | Canonical app implementation is `backend/app/main.py`; `backend/api/main.py` and `backend/app/main.py` are distinct import paths to the same `app` object. `backend/api/__init__.py` is now lazy/minimal to avoid importing the app while initializing the compatibility package. |
+| Routers | All 12 implementations are in `backend/app/routers/`, including the shared pagination dependency. `backend/api/routes/` retains compatibility exports. |
+| Schemas | Implementations are in `backend/app/schemas/`; `backend/schemas/` retains explicit compatibility exports. Both paths resolve the same Pydantic classes. |
+| Models and DB | Existing models, `backend/app/config.py`, and `backend/app/database.py` remain in place. The database module remains the sole owner of SQLAlchemy `Base`, engine, and session factory. The initially proposed `core/config.py` and `db/session.py` relocations were not needed and are not implemented. |
+| Services | `backend/app/services/` is prepared with a package initializer. Current route handlers directly perform ORM queries and no shared service operation was identified that could be extracted without behavior changes, so no business logic was relocated. |
+| Scripts | All five importers and four validators are implemented under `scripts/importers/` and `scripts/validators/`. Project-root and default data paths are resolved independently of the working directory. Root-level modules remain compatibility wrappers, including the module paths used by tests. |
+| Frontend | The root prototype is now `frontend/index.html`, byte-identical to the former root file and the retained `reference/PhytoStress_TF_Atlas.html`. No React/Vite project was created. |
+| Migrations | `migrations/`, `alembic.ini`, and the existing revision remain in place. `migrations/env.py` now escapes percent signs when passing the encoded SQLite URL through Alembic's ConfigParser; `alembic current` reports the existing `666cbd6082b0` head. |
+
+Compatibility, route inventory, database, test, API, script, static-prototype, and Git checks are documented in [`docs/phase6_5_hierarchy_migration_report.md`](phase6_5_hierarchy_migration_report.md). The full suite passes (84 passed, 0 failed, 0 skipped); all 26 path/method entries match the pre-migration OpenAPI inventory. Three legacy validators still report baseline expectations inconsistent with the already populated sequence, structure, and interaction tables; their code and expectations were not changed. The prior 59 staged Phase 6.5B index deletions and local `backend/.env` were preserved. No commit, push, merge, or PR was made.
