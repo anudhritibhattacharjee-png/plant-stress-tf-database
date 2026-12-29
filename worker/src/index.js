@@ -136,6 +136,12 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
     }
   }
 
+  // Temporary diagnostic: boolean presence only, never values/lengths/hashes.
+  console.log("diag: env present:", !!env);
+  console.log("diag: HMAC_KEY_ID present:", !!env?.HMAC_KEY_ID);
+  console.log("diag: HMAC_KEY_SECRET present:", !!env?.HMAC_KEY_SECRET);
+  console.log("diag: API_ORIGIN present:", !!env?.API_ORIGIN);
+
   if (!env.HMAC_KEY_ID || !env.HMAC_KEY_SECRET || !env.API_ORIGIN) {
     return json(503, "Gateway misconfigured");
   }
