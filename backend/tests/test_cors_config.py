@@ -124,15 +124,23 @@ def test_production_rejects_debug_mode_and_implicit_database_url(
         )
 
 
-def test_production_requires_trusted_proxy_cidrs(clean_config_environment):
-    with pytest.raises(ValidationError, match="TRUSTED_PROXY_CIDRS is required"):
-        make_settings(
-            clean_config_environment,
-            ENVIRONMENT="production",
-            DEBUG=False,
-            DATABASE_URL="sqlite:////var/lib/phytostress/phytostress.db",
-            CORS_ORIGINS="https://atlas.example.invalid",
-        )
+def test_production_allows_empty_trusted_proxy_cidrs(clean_config_environment):
+    # Production must start even when TRUSTED_PROXY_CIDRS is unset; the app
+    # falls back to direct peer IP rate limiting and does not trust forwarded
+    # headers unless a trusted proxy network is configured.
+    settings = make_settings(
+        clean_config_environment,
+        ENVIRONMENT="production",
+        DEBUG=False,
+        DATABASE_URL="sqlite:////var/lib/phytostress/phytostress.db",
+        CORS_ORIGINS="https://atlas.example.invalid",
+        HMAC_KEY_ID="test-key-id",
+        HMAC_KEY_SECRET="test-key-secret",
+        HMAC_NONCE_STORE_URL="redis://localhost:6379/0",
+    )
+    assert settings.ENVIRONMENT == "production"
+    assert settings.TRUSTED_PROXY_CIDRS is None
+    assert settings.trusted_proxy_networks == ()
 
 
 def test_production_cors_allows_exact_origin_without_credentials(

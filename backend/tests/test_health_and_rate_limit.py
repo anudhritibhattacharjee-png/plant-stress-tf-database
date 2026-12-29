@@ -238,3 +238,22 @@ def test_trusted_proxy_chain_uses_first_untrusted_address():
     assert client_identifier(
         scope, [ipaddress.ip_network("10.0.0.0/8")]
     ) == "198.51.100.2"
+
+
+def test_client_identifier_falls_back_to_peer_when_no_trusted_proxies():
+    scope = {
+        "client": ("198.51.100.77", 1234),
+        "headers": [(b"x-forwarded-for", b"203.0.113.99")],
+    }
+
+    assert client_identifier(scope, ()) == "198.51.100.77"
+
+
+def test_client_identifier_uses_authenticated_client_when_present():
+    scope = {
+        "client": ("198.51.100.77", 1234),
+        "headers": [(b"x-forwarded-for", b"203.0.113.99")],
+        "authenticated_client": "2001:db8::1",
+    }
+
+    assert client_identifier(scope, ()) == "2001:db8::1"

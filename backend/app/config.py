@@ -206,10 +206,6 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "DATABASE_URL must be explicitly configured when ENVIRONMENT=production"
                 )
-            if not self.TRUSTED_PROXY_CIDRS:
-                raise ValueError(
-                    "TRUSTED_PROXY_CIDRS is required when ENVIRONMENT=production"
-                )
             if not self.HMAC_KEY_ID or not self.HMAC_KEY_SECRET:
                 raise ValueError(
                     "HMAC_KEY_ID and HMAC_KEY_SECRET are required when ENVIRONMENT=production"
