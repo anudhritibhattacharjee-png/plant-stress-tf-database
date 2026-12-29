@@ -3,8 +3,10 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { ErrorState, LoadingState } from "../components/RequestStates.jsx";
 import { PageHeading } from "../components/PageHeading.jsx";
 import { ProfileSection } from "../components/ProfileSection.jsx";
+import { StringNetworkSection } from "../components/StringNetworkSection.jsx";
 import { useApiResource } from "../hooks/useApiResource.js";
 import { cytoscapeNetworksByTfId } from "../data/cytoscapeNetworks.js";
+import { shouldShowStringNetwork } from "../data/stringNetwork.js";
 import { resolveApiAssetUrl } from "../services/apiClient.js";
 import {
   formatPtmValue,
@@ -361,9 +363,8 @@ function StructureInformation({ structures, hasCorrectedCdf3Sequence }) {
             sequence.
           </p>
           <p className="profile-caveat">
-            Five separately stored Q8LFV3 ColabFold predictions are provisional,
-            unregistered computational predictions with poor global confidence;
-            they are not included as database structure records.
+            No Q8LFV3 ColabFold prediction files or structure records are
+            registered.
           </p>
         </>
       )}
@@ -867,6 +868,11 @@ export function TranscriptionFactorProfile() {
             sequence.sequence_length === 448,
         )
       : undefined;
+  const showStringNetwork = shouldShowStringNetwork({
+    tfId: profile.id,
+    tfName: profile.tf_name,
+    centralAccession: correctedCdf3Sequence?.accession,
+  });
   const stressCount = profile.stresses?.length || 0;
   const papersCount = profile.papers?.length || 0;
   const identifiersCount = profile.identifiers?.length || 0;
@@ -909,6 +915,9 @@ export function TranscriptionFactorProfile() {
         <a href="#protein-sequence">Sequence</a>
         <a href="#alphafold-structures">Structure</a>
         <a href="#protein-interactions">Interactions</a>
+        {showStringNetwork && (
+          <a href="#string-protein-interaction-network">STRING network</a>
+        )}
         <a href="#cytoscape-network-visualisation">Cytoscape images</a>
         <a href="#target-genes">Targets</a>
         <a href="#pathways">Pathways</a>
@@ -930,6 +939,14 @@ export function TranscriptionFactorProfile() {
           hasCorrectedCdf3Sequence={Boolean(correctedCdf3Sequence)}
         />
         <InteractionInformation interactions={profile.interactions || []} />
+        {showStringNetwork && (
+          <StringNetworkSection
+            interactions={profile.interactions || []}
+            tfId={profile.id}
+            tfName={profile.tf_name}
+            centralAccession={correctedCdf3Sequence?.accession}
+          />
+        )}
         <CytoscapeInformation key={profile.id} tfId={profile.id} />
         <TargetInformation targets={profile.targets || []} />
         <PathwayInformation pathways={profile.pathways || []} />
