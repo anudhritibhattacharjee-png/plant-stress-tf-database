@@ -1,0 +1,9 @@
+name = "phytostress-gateway-worker"
+main = "src/index.js"
+compatibility_date = "2026-12-29"
+
+[vars]
+# API_ORIGIN must be replaced with the real backend URL before deployment.
+# Do not hardcode HMAC credentials here; configure them as secrets in the
+# Cloudflare dashboard or via `wrangler secret put`.
+API_ORIGIN = "https://plant-stress-tf-database.onrender.com"

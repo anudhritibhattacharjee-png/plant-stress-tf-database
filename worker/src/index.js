@@ -191,3 +191,13 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
 
   return response;
 }
+
+// Cloudflare Module Worker entry point.
+// Delegates to handleRequest, preserving all security checks:
+// HMAC signing, replay protection, fail-closed behavior, body limits,
+// redirect re-signing, and header stripping.
+export default {
+  async fetch(request, env, ctx) {
+    return handleRequest(request, env, fetch);
+  },
+};
