@@ -162,7 +162,7 @@ export function PublicationsPage() {
       <PageHeading
         eyebrow="Research discovery"
         title="Research publications"
-        description="Browse publication records from the PhytoStress API and filter the complete collection by publication year."
+        description="Browse research publications and filter the collection by publication year."
       >
         <Link className="secondary-button" to="/">
           Back to dashboard
@@ -228,7 +228,7 @@ export function PublicationsPage() {
 
           {papers.length === 0 ? (
             <EmptyState title="No publications available">
-              The API returned no publication records.
+              The publication records are not available.
             </EmptyState>
           ) : visiblePapers.length === 0 ? (
             <EmptyState title="No publications match this filter">
@@ -242,9 +242,8 @@ export function PublicationsPage() {
                 ))}
               </div>
               <p className="publication-data-note">
-                Publication counts and year filters are derived from complete
-                paginated API records, with each publication ID counted once.
-                Metadata not supplied by the API is omitted.
+                Publication counts and year filters are derived from the
+                complete publication collection.
               </p>
             </>
           )}

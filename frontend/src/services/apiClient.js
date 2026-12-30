@@ -1,5 +1,4 @@
-const configuredBaseUrl = import.meta.env?.VITE_API_BASE_URL?.trim();
-const API_BASE_URL = (configuredBaseUrl || "/api").replace(/\/+$/, "");
+const API_BASE_URL = "https://plant-stress-tf-database.onrender.com";
 
 export function resolveApiAssetUrl(assetPath, apiBaseUrl = API_BASE_URL) {
   if (typeof assetPath !== "string") {

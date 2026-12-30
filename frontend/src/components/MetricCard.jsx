@@ -6,7 +6,6 @@ export function MetricCard({ label, value }) {
       <span className="metric-mark" aria-hidden="true" />
       <p>{label}</p>
       <strong>{formatter.format(value)}</strong>
-      <span className="metric-source">API total</span>
     </article>
   );
 }

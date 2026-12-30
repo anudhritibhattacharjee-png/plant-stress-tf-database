@@ -1,6 +1,5 @@
 import { useCallback } from "react";
 import { Link } from "react-router-dom";
-import { HealthStatus } from "../components/HealthStatus.jsx";
 import { MetricCard } from "../components/MetricCard.jsx";
 import { PageHeading } from "../components/PageHeading.jsx";
 import { ErrorState, LoadingState } from "../components/RequestStates.jsx";
@@ -83,24 +82,12 @@ export function DashboardPage() {
         </Link>
       </PageHeading>
 
-      <section className="connection-section dashboard-connection" aria-labelledby="connection-title">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">System status</p>
-            <h2 id="connection-title">Backend connection</h2>
-          </div>
-          <span className="api-label">FastAPI</span>
-        </div>
-        <HealthStatus />
-      </section>
-
       <section className="summary-section" aria-labelledby="summary-title">
         <div className="section-heading summary-heading">
           <div>
             <p className="eyebrow">Database overview</p>
             <h2 id="summary-title">Data at a glance</h2>
-          </div>
-          <span className="summary-note">Totals reported by the API</span>
+        </div>
         </div>
 
         {summary.status === "loading" && (
@@ -133,14 +120,11 @@ export function DashboardPage() {
                   <p className="eyebrow">Research coverage</p>
                   <h2 id="dashboard-analytics-title">Database composition</h2>
                 </div>
-                <span className="summary-note">
-                  Counts derived from complete API records
-                </span>
-              </div>
+                </div>
               <div className="dashboard-chart-grid">
                 <DistributionChart
                   title="Transcription factors by family"
-                  description={`${transcriptionFactorCount.toLocaleString()} TF records grouped by their single API-reported family.`}
+                  description={`${transcriptionFactorCount.toLocaleString()} TF records grouped by family.`}
                   items={summary.data.familyDistribution}
                   unit="TF records"
                 />
@@ -155,12 +139,7 @@ export function DashboardPage() {
                 Browse publications by year
               </Link>
             </section>
-            <p className="data-method">
-              TF and publication distributions use complete paginated records,
-              with each entity ID counted once. Other metric totals use their
-              endpoints’ paginated <code>total</code> fields.
-            </p>
-          </>
+        </>
         )}
       </section>
 

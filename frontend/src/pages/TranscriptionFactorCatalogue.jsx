@@ -156,7 +156,7 @@ export function TranscriptionFactorCatalogue() {
       <PageHeading
         eyebrow="Browse the atlas"
         title="Transcription factor catalogue"
-        description="Search and filter the transcription factor records maintained by the PhytoStress API."
+        description="Search and filter the transcription factor catalogue."
       />
 
       <section
@@ -246,11 +246,10 @@ export function TranscriptionFactorCatalogue() {
         </p>
       )}
       {filterOptions.status === "success" && (
-        <p className="catalogue-guidance">
-          Search matches TF names and mechanism/source text. Filters are applied
-          by the API. Year filtering is not available on the TF list endpoint;
-          identifier values are not included in its summary response.
-        </p>
+          <p className="catalogue-guidance">
+            Search TF names and mechanism text. Use the plant, family, and
+            stress condition filters to narrow results.
+          </p>
       )}
 
       <div className="catalogue-results-heading">
@@ -295,8 +294,8 @@ export function TranscriptionFactorCatalogue() {
             />
           )}
           <p className="catalogue-order-note">
-            Records use the API’s stable order. Sorting across all matching
-            pages is not currently supported.
+            Records are displayed in a stable order. Sorting across all
+            matching pages is not currently supported.
           </p>
         </>
       )}
