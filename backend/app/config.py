@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     
     # API & CORS
     API_V1_PREFIX: str = "/api"
-    CORS_ORIGINS: Union[List[str], str] = ["*"]
+    CORS_ORIGINS: Union[List[str], str] = []
     
     @field_validator("CORS_ORIGINS", mode="before")
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:

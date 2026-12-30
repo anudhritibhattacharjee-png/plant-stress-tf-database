@@ -5,6 +5,16 @@ from backend.app.database import get_db
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
+
+@router.get("/live", summary="Application Liveness Check")
+def liveness_check():
+    """
+    Returns application liveness status without database dependency.
+    Suitable for platform health probes that must not require authentication.
+    """
+    return {"status": "ok"}
+
+
 @router.get("", summary="Health and Database Connectivity Status")
 def health_check(db: Session = Depends(get_db)):
     """
