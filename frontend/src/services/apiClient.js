@@ -1,4 +1,4 @@
-const API_BASE_URL = "https://plant-stress-tf-database.onrender.com";
+const API_BASE_URL = "https://plant-stress-tf-database.onrender.com/api";
 
 export function resolveApiAssetUrl(assetPath, apiBaseUrl = API_BASE_URL) {
   if (typeof assetPath !== "string") {
